@@ -1,0 +1,7 @@
+praw>=7.7
+openai>=1.0
+pandas
+numpy
+scikit-learn
+torch
+tqdm
