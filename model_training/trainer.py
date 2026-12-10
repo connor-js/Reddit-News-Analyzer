@@ -11,6 +11,22 @@ import torch.nn as nn
 from torch.utils.data import Dataset, DataLoader
 import torch.optim as optim
 
+# Fixed seeds so a retrain gives the same model
+torch.manual_seed(42)
+np.random.seed(42)
+
+def normalize_sentiment(raw):
+    """Map a stored GPT label ('unhappy  ', '5. Unhappy', ...) to happy/neutral/unhappy, or None.
+
+    The stored labels carry trailing spaces and list numbers, so an exact-match lookup
+    turned most of them into NaN, which became class 0 ('unhappy') as an integer tensor.
+    """
+    text = str(raw).lower()
+    for label in ('unhappy', 'neutral', 'happy'):
+        if re.search(rf'\b{label}\b', text):
+            return label
+    return None
+
 # 1. Load Data from SQLite Database
 # Connect to the SQLite database
 conn = sqlite3.connect('reddit_posts.db')
@@ -20,6 +36,12 @@ df = pd.read_sql_query("SELECT * FROM training", conn)
 
 # Close the connection
 conn.close()
+
+# Normalize labels and drop any that don't parse (before the vocabulary is built)
+df['sentiment'] = df['sentiment'].apply(normalize_sentiment)
+dropped = df['sentiment'].isna().sum()
+df = df.dropna(subset=['sentiment']).reset_index(drop=True)
+print(f"Labels: {df['sentiment'].value_counts().to_dict()} ({dropped} unparseable rows dropped)")
 
 # 2. Data Preprocessing
 
@@ -42,6 +64,7 @@ df['input_text'] = df['title'] + ' ' + df['comment']
 # 2.3 Encode Sentiment Labels
 label_to_index = {'unhappy': 0, 'neutral': 1, 'happy': 2}
 df['label'] = df['sentiment'].map(label_to_index)
+assert df['label'].notna().all(), "Unmapped labels would silently become class 0"
 
 # 2.4 Tokenize and Build Vocabulary
 # Combine all input texts

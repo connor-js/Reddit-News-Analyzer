@@ -21,6 +21,17 @@ def clean_text(text):
     text = re.sub(r'[^a-z\s]', '', text)
     return text
 
+def normalize_sentiment(raw):
+    """
+    Maps a stored GPT label ('unhappy  ', '5. Unhappy', ...) to happy/neutral/unhappy, or None.
+    An exact-match lookup turned most stored labels into NaN, which became class 0 ('unhappy').
+    """
+    text = str(raw).lower()
+    for label in ('unhappy', 'neutral', 'happy'):
+        if re.search(rf'\b{label}\b', text):
+            return label
+    return None
+
 def text_to_sequence(text, vocab_to_int):
     """
     Converts cleaned text into a sequence of integers based on the vocabulary.
@@ -149,8 +160,13 @@ def main():
     # Combine title and comment
     df_test['input_text'] = df_test['title'] + ' ' + df_test['comment']
     
-    # Encode sentiment labels
+    # Encode sentiment labels (normalize first; drop any that don't parse)
+    df_test['sentiment'] = df_test['sentiment'].apply(normalize_sentiment)
+    dropped = df_test['sentiment'].isna().sum()
+    df_test = df_test.dropna(subset=['sentiment']).reset_index(drop=True)
+    print(f"Test labels: {df_test['sentiment'].value_counts().to_dict()} ({dropped} unparseable rows dropped)")
     df_test['label'] = df_test['sentiment'].map(label_to_index)
+    assert df_test['label'].notna().all(), "Unmapped labels would silently become class 0"
     
     # Convert text to sequences
     df_test['input_seq'] = df_test['input_text'].apply(lambda x: text_to_sequence(x, vocab_to_int))
@@ -183,7 +199,8 @@ def main():
     model = SentimentRNN(vocab_size, embedding_dim, hidden_dim, output_size, n_layers)
     
     # Load the saved model state
-    model.load_state_dict(torch.load('sentiment_rnn_complete_model.pth', map_location=torch.device('cpu')).state_dict())
+    # The file is a whole pickled model saved by trainer.py; PyTorch 2.6+ needs weights_only=False to load it
+    model.load_state_dict(torch.load('sentiment_rnn_complete_model.pth', map_location=torch.device('cpu'), weights_only=False).state_dict())
     print("Trained model loaded from 'sentiment_rnn_complete_model.pth'.")
     
     # Set the model to evaluation mode
@@ -201,7 +218,8 @@ def main():
     # -------------------------
     total = 0
     correct = 0
-    
+    all_preds, all_labels = [], []
+
     # -------------------------
     # h. Disable Gradient Calculation
     # -------------------------
@@ -224,12 +242,26 @@ def main():
             # Update total and correct predictions
             total += labels.size(0)
             correct += (preds == labels).sum().item()
-    
+            all_preds.extend(preds.cpu().tolist())
+            all_labels.extend(labels.cpu().tolist())
+
     # -------------------------
-    # i. Calculate and Print Accuracy
+    # i. Calculate and Print Accuracy, Baseline, F1 and Confusion Matrix
     # -------------------------
     accuracy = (correct / total) * 100
     print(f"\nTest Accuracy: {accuracy:.2f}%")
+
+    # Accuracy alone hid a model that predicted one class for everything, so compare it with
+    # always guessing the most common class, and report per-class and macro F1.
+    from sklearn.metrics import classification_report, confusion_matrix
+    names = [k for k, _ in sorted(label_to_index.items(), key=lambda kv: kv[1])]
+    majority = pd.Series(all_labels).value_counts(normalize=True).iloc[0] * 100
+    print(f"Majority-class baseline: {majority:.2f}%")
+    print(classification_report(all_labels, all_preds, labels=list(range(len(names))),
+                                target_names=names, digits=3, zero_division=0))
+    print("Confusion matrix (rows = true, columns = predicted):")
+    print(pd.DataFrame(confusion_matrix(all_labels, all_preds, labels=list(range(len(names)))),
+                       index=names, columns=names))
 
 if __name__ == "__main__":
     main()

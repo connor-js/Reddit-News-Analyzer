@@ -246,7 +246,7 @@ def main():
     # Load the entire model directly
     # Updated to handle the loading correctly
     try:
-        model = torch.load(model_path, map_location=torch.device('cpu'))
+        model = torch.load(model_path, map_location=torch.device('cpu'), weights_only=False)  # whole pickled model; PyTorch 2.6+ needs weights_only=False
         print("Trained model loaded successfully.")
     except Exception as e:
         print(f"Error loading the model: {e}")

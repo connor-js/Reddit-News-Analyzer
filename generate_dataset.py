@@ -1,6 +1,7 @@
 import praw
 from openai import OpenAI
 import os
+import re
 import time
 import sqlite3
 
@@ -12,6 +13,15 @@ OPENAI_API_KEY = "YOUR-ID"
 
 # Initialize OpenAI API
 client = OpenAI(api_key=OPENAI_API_KEY)
+
+
+def normalize_sentiment(raw):
+    """Map GPT's raw answer ('Unhappy  ', '5. unhappy', ...) to happy/neutral/unhappy, or None."""
+    text = str(raw).lower()
+    for label in ('unhappy', 'neutral', 'happy'):  # whole words, so 'happy' never matches inside 'unhappy'
+        if re.search(rf'\b{label}\b', text):
+            return label
+    return None
 
 # Initialize SQL database connection
 conn = sqlite3.connect("reddit_posts.db")
@@ -97,11 +107,11 @@ def analyze_sentiment(title, comments, batch_size=20):
         sentiments = response_text.split('\n')
 
         for comment, sentiment in zip(batch, sentiments):
-            sentiment_lower = sentiment.lower()
-            if any(word in sentiment_lower for word in ['happy', 'neutral', 'unhappy']):
+            label = normalize_sentiment(sentiment)
+            if label:
                 results.append({
                     'comment': comment,
-                    'sentiment': sentiment
+                    'sentiment': label
                 })
             else:
                 results.append({

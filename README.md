@@ -17,7 +17,7 @@ comments that I labeled automatically with GPT-4o-mini.
 | Stage | Folder | What it does |
 |---|---|---|
 | 1. Data collection | repo root (`generate_dataset.py`, `reddit_api_functions.py`, `data_split.py`) | Pulls top r/news posts and their first-level comments with PRAW. Asks GPT-4o-mini to label each comment in the context of the post title. Stores everything in `reddit_posts.db`, then splits it 80/20 into training and test tables (`reddit_posts_split.db`). |
-| 2. Model training | `model_training/` | Cleans and tokenizes title + comment, builds a vocabulary and pads sequences to 200 tokens. Trains a 2-layer LSTM (400-d embeddings, 256 hidden units, dropout 0.5) for 5 epochs, and `testing.py` reports test-set accuracy. |
+| 2. Model training | `model_training/` | Cleans and tokenizes title + comment, builds a vocabulary and pads sequences to 200 tokens. Trains a 2-layer LSTM (400-d embeddings, 256 hidden units, dropout 0.5) for 5 epochs. Labels from GPT are normalized (trailing spaces, numbering) before training. `testing.py` reports test accuracy next to the majority-class baseline, per-class precision/recall/F1 and a confusion matrix. Current model: 54.8% accuracy, macro-F1 0.42 (majority baseline 58.0%). |
 | 3. Analyzer | `runnable_analyzer/` | Fetches today's top r/news post, runs up to 500 comments through the trained model, and writes `sentiment_analysis_results.csv` plus a summary. |
 
 ## Setup
